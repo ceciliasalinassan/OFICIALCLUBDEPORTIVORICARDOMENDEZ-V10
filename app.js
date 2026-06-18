@@ -6100,3 +6100,666 @@ document.addEventListener('DOMContentLoaded',()=>{setTimeout(finalRunAll,700);se
 
   window.rmFixNoticiasImagenesCompactas = applyNewsCompact;
 })();
+
+
+/* =========================================================
+   FIX NOTICIAS + RESULTADOS COMPACTOS EDITABLES + GALERIA
+========================================================= */
+(function(){
+  if(window.__RM_FIX_NEWS_RESULTS_GALLERY__) return;
+  window.__RM_FIX_NEWS_RESULTS_GALLERY__ = true;
+
+  function esc(v){
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(m){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+    });
+  }
+
+  function main(){
+    return document.querySelector('main') || document.querySelector('#app') || document.body;
+  }
+
+  function getDataSafe(){
+    try{ if(typeof getData === 'function') return getData() || {}; }catch(e){}
+    var keys = ['cdrm_final_data_v5_funcional','rmClubData','clubData','cd_rm_data','ricardoMendezData','club_ricardo_mendez_data'];
+    for(var i=0;i<keys.length;i++){
+      try{
+        var raw = localStorage.getItem(keys[i]);
+        if(raw) return JSON.parse(raw);
+      }catch(e){}
+    }
+    return window.RM_DATA || window.clubData || {};
+  }
+
+  function saveDataSafe(d){
+    try{ if(typeof saveData === 'function') saveData(d); }catch(e){}
+    ['cdrm_final_data_v5_funcional','rmClubData','clubData','cd_rm_data','ricardoMendezData','club_ricardo_mendez_data'].forEach(function(k){
+      try{ localStorage.setItem(k, JSON.stringify(d)); }catch(e){}
+    });
+    try{ window.RM_DATA = d; window.clubData = d; }catch(e){}
+  }
+
+  function getImage(obj){
+    if(!obj) return '';
+    return obj.image || obj.image_url || obj.imageUrl || obj.url || obj.img || obj.photo || obj.foto || obj.src || obj.file_url || obj.publicUrl || obj.public_url || '';
+  }
+
+  function ensureNewsSection(){
+    var grid = document.getElementById('newsGrid');
+    var section = grid ? grid.closest('section,.section') : null;
+
+    if(!section){
+      section = document.createElement('section');
+      section.id = 'newsSection';
+      section.className = 'section news-section';
+      section.innerHTML = '<div class="section-head"><h2>Noticias</h2><p>Información oficial del club</p></div><div id="newsGrid" class="news-grid rm-news-grid-compact"></div>';
+      var gallery = document.getElementById('galleryGrid');
+      if(gallery && gallery.closest('section,.section')) main().insertBefore(section, gallery.closest('section,.section'));
+      else main().appendChild(section);
+      grid = section.querySelector('#newsGrid');
+    }
+
+    section.classList.remove('rm-hide-non-final-sponsors','hide-duplicate-sponsors');
+    section.style.display = 'block';
+    section.style.visibility = 'visible';
+    section.style.opacity = '1';
+    section.hidden = false;
+
+    if(!grid){
+      grid = document.createElement('div');
+      grid.id = 'newsGrid';
+      grid.className = 'news-grid rm-news-grid-compact';
+      section.appendChild(grid);
+    }
+
+    grid.classList.add('rm-news-grid-compact');
+    grid.style.display = 'grid';
+    grid.style.visibility = 'visible';
+    grid.style.opacity = '1';
+
+    return grid;
+  }
+
+  function renderNewsFixed(){
+    var d = getDataSafe();
+    var news = Array.isArray(d.news) ? d.news : [];
+    var grid = ensureNewsSection();
+
+    if(!news.length){
+      grid.innerHTML = '<div class="empty-state rm-news-empty">Aún no hay noticias cargadas.</div>';
+      return;
+    }
+
+    grid.innerHTML = news.map(function(n){
+      var title = n.title || n.titulo || n.name || 'Noticia';
+      var text = n.text || n.descripcion || n.description || n.detalle || '';
+      var img = getImage(n);
+      return '<article class="news-card rm-news-card-compact">' +
+        (img ? '<img class="rm-news-img-fit" src="'+esc(img)+'" alt="'+esc(title)+'" loading="lazy">' : '<div class="rm-news-no-img">RM</div>') +
+        '<h3 class="rm-news-title-compact">'+esc(title)+'</h3>' +
+        '<p class="rm-news-text-compact">'+esc(text)+'</p>' +
+      '</article>';
+    }).join('');
+  }
+
+  function removeOldLatestResults(){
+    // Eliminar/ocultar panel viejo "Últimos resultados", pero conservar el nuevo "Resultados compactos"
+    document.querySelectorAll('#rmLatestResultsPanel,.rm-latest-results-panel').forEach(function(el){
+      el.remove();
+    });
+
+    document.querySelectorAll('section,.section,article,.card,.panel').forEach(function(el){
+      if(el.id === 'rmCompactResultsPanel' || el.closest('#rmCompactResultsPanel')) return;
+      var t = String(el.textContent || '').toLowerCase();
+      if(t.includes('últimos resultados') || t.includes('ultimos resultados')){
+        el.classList.add('rm-hide-latest-results-old');
+        el.style.display = 'none';
+        el.style.visibility = 'hidden';
+        el.style.height = '0';
+        el.style.overflow = 'hidden';
+      }
+    });
+  }
+
+  function getCompactResults(){
+    var d = getDataSafe();
+    var arr = [];
+    if(Array.isArray(d.compactResults)) arr = d.compactResults;
+    else if(Array.isArray(d.resultadosCompactos)) arr = d.resultadosCompactos;
+    else if(Array.isArray(d.results)) arr = d.results;
+    else if(Array.isArray(d.resultados)) arr = d.resultados;
+    return arr || [];
+  }
+
+  function ensureCompactResultsPanel(){
+    var panel = document.getElementById('rmCompactResultsPanel');
+    if(!panel){
+      panel = document.createElement('section');
+      panel.id = 'rmCompactResultsPanel';
+      panel.className = 'section rm-compact-results-panel';
+      panel.innerHTML = '<div class="section-head"><h2>Resultados compactos</h2><p>Marcadores editables desde Admin</p></div><div id="rmCompactResultsList" class="rm-compact-results-list"></div>';
+    }
+
+    var enhanced = document.getElementById('rmEnhancedTopSection');
+    var history = document.getElementById('historyPrincipalSection');
+    if(enhanced && enhanced.parentElement){
+      enhanced.insertAdjacentElement('afterend', panel);
+    }else if(history && history.parentElement){
+      history.parentElement.insertBefore(panel, history);
+    }else{
+      main().insertBefore(panel, main().firstChild);
+    }
+
+    panel.style.display = 'block';
+    panel.style.visibility = 'visible';
+    panel.hidden = false;
+    return panel;
+  }
+
+  function renderCompactResults(){
+    removeOldLatestResults();
+    var arr = getCompactResults();
+    var panel = ensureCompactResultsPanel();
+    var list = document.getElementById('rmCompactResultsList');
+    if(!list){
+      list = document.createElement('div');
+      list.id = 'rmCompactResultsList';
+      list.className = 'rm-compact-results-list';
+      panel.appendChild(list);
+    }
+
+    if(!arr.length){
+      list.innerHTML = '<div class="rm-results-empty">Resultados compactos pendientes de cargar desde Admin.</div>';
+      return;
+    }
+
+    list.innerHTML = arr.slice(0, 10).map(function(r){
+      var serie = r.serie || r.series || r.category || '';
+      var local = r.local || r.equipoLocal || r.club || 'Ricardo Méndez';
+      var rival = r.rival || r.opponent || r.equipo || r.visita || '';
+      var marcador = r.marcador || r.score || r.resultado || r.texto || '';
+      var fecha = r.fecha || r.date || '';
+      return '<div class="rm-result-compact-card">' +
+        '<strong>'+esc(marcador || (local + ' vs ' + rival))+'</strong>' +
+        '<span>'+esc([serie, rival, fecha].filter(Boolean).join(' · '))+'</span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function applyGalleryFit(){
+    var grids = document.querySelectorAll('#galleryGrid,.gallery-grid,.galeria-grid,.photos-grid,.photo-grid');
+    grids.forEach(function(grid){
+      grid.classList.add('rm-gallery-grid-fit');
+      grid.style.display = 'grid';
+    });
+
+    document.querySelectorAll('#galleryGrid .media-card,#galleryGrid .gallery-card,#galleryGrid .photo-card,#galleryGrid article,.gallery-grid .media-card,.gallery-grid .gallery-card,.gallery-grid .photo-card,.galeria-grid .media-card,.photos-grid .photo-card').forEach(function(card){
+      card.classList.add('rm-gallery-card-fit');
+      var img = card.querySelector('img');
+      var video = card.querySelector('video');
+      if(img){
+        img.classList.add('rm-gallery-img-fit');
+        img.loading = 'lazy';
+      }
+      if(video){
+        video.classList.add('rm-gallery-img-fit');
+      }
+    });
+  }
+
+  function addAdminCompactResultsEditor(){
+    // Solo en admin
+    if(!/admin/i.test(location.pathname) && !document.querySelector('.admin,.admin-panel,#adminPanel')) return;
+    if(document.getElementById('rmCompactResultsAdmin')) return;
+
+    var host = document.querySelector('main') || document.body;
+    var box = document.createElement('section');
+    box.id = 'rmCompactResultsAdmin';
+    box.className = 'admin-card rm-compact-results-admin';
+    box.innerHTML =
+      '<h2>Resultados compactos</h2>' +
+      '<p>Agrega o edita los marcadores que se verán en la página pública.</p>' +
+      '<div id="rmCompactResultsAdminList"></div>' +
+      '<button type="button" id="rmAddCompactResultBtn">+ Agregar resultado compacto</button>' +
+      '<button type="button" id="rmSaveCompactResultsBtn">Guardar resultados compactos</button>';
+
+    host.appendChild(box);
+
+    function renderEditor(){
+      var d = getDataSafe();
+      var arr = Array.isArray(d.compactResults) ? d.compactResults : (Array.isArray(d.results) ? d.results : []);
+      var list = document.getElementById('rmCompactResultsAdminList');
+      list.innerHTML = arr.map(function(r, i){
+        return '<div class="rm-admin-result-row" data-i="'+i+'">' +
+          '<input placeholder="Serie" value="'+esc(r.serie || r.series || '')+'">' +
+          '<input placeholder="Rival" value="'+esc(r.rival || r.opponent || '')+'">' +
+          '<input placeholder="Marcador" value="'+esc(r.marcador || r.score || r.resultado || '')+'">' +
+          '<input placeholder="Fecha" value="'+esc(r.fecha || r.date || '')+'">' +
+          '<button type="button" class="rmDeleteCompactResult">Eliminar</button>' +
+        '</div>';
+      }).join('');
+      list.querySelectorAll('.rmDeleteCompactResult').forEach(function(btn){
+        btn.addEventListener('click', function(){
+          btn.closest('.rm-admin-result-row').remove();
+        });
+      });
+    }
+
+    document.getElementById('rmAddCompactResultBtn').addEventListener('click', function(){
+      var list = document.getElementById('rmCompactResultsAdminList');
+      var div = document.createElement('div');
+      div.className = 'rm-admin-result-row';
+      div.innerHTML =
+        '<input placeholder="Serie">' +
+        '<input placeholder="Rival">' +
+        '<input placeholder="Marcador">' +
+        '<input placeholder="Fecha">' +
+        '<button type="button" class="rmDeleteCompactResult">Eliminar</button>';
+      list.appendChild(div);
+      div.querySelector('.rmDeleteCompactResult').addEventListener('click', function(){ div.remove(); });
+    });
+
+    document.getElementById('rmSaveCompactResultsBtn').addEventListener('click', async function(){
+      var arr = [];
+      document.querySelectorAll('#rmCompactResultsAdminList .rm-admin-result-row').forEach(function(row){
+        var inp = row.querySelectorAll('input');
+        arr.push({
+          serie: inp[0].value.trim(),
+          rival: inp[1].value.trim(),
+          marcador: inp[2].value.trim(),
+          fecha: inp[3].value.trim()
+        });
+      });
+      var d = getDataSafe();
+      d.compactResults = arr;
+      d.results = arr;
+      saveDataSafe(d);
+      try{ if(typeof pushCloud === 'function') await pushCloud(); }catch(e){}
+      try{ if(typeof renderPublic === 'function') renderPublic(); }catch(e){}
+      alert('Resultados compactos guardados.');
+    });
+
+    renderEditor();
+  }
+
+  function runFix(){
+    renderNewsFixed();
+    renderCompactResults();
+    applyGalleryFit();
+    addAdminCompactResultsEditor();
+
+    setTimeout(function(){
+      renderNewsFixed();
+      renderCompactResults();
+      applyGalleryFit();
+    }, 900);
+  }
+
+  if(typeof renderPublic === 'function'){
+    var oldRender = renderPublic;
+    renderPublic = function(){
+      var r = oldRender.apply(this, arguments);
+      setTimeout(runFix, 100);
+      setTimeout(runFix, 1200);
+      return r;
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    setTimeout(runFix, 120);
+    setTimeout(runFix, 1200);
+    setTimeout(runFix, 2600);
+    setTimeout(runFix, 5200);
+  });
+
+  document.addEventListener('rm:supabase-mobile-loaded', function(){
+    setTimeout(runFix, 150);
+    setTimeout(runFix, 900);
+  });
+
+  window.addEventListener('pageshow', function(){
+    setTimeout(runFix, 250);
+  });
+
+  window.rmFixNoticiasResultadosGaleria = runFix;
+})();
+
+
+/* =========================================================
+   REVISION FINAL ZIP - NOTICIAS RESULTADOS GALERIA
+   Garantiza:
+   1. Noticias visibles.
+   2. Elimina "Últimos resultados".
+   3. Deja solo "Resultados compactos".
+   4. Resultados compactos editables desde Admin.
+   5. Galería ordenada y ajustada a imagen.
+   6. Auspiciadores separados y solo al final.
+========================================================= */
+(function(){
+  if(window.__RM_REVISION_FINAL_NRG__) return;
+  window.__RM_REVISION_FINAL_NRG__ = true;
+
+  function esc(v){
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function(m){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+    });
+  }
+
+  function main(){
+    return document.querySelector('main') || document.querySelector('#app') || document.body;
+  }
+
+  function getDataSafe(){
+    try{ if(typeof getData === 'function') return getData() || {}; }catch(e){}
+    var keys = ['cdrm_final_data_v5_funcional','rmClubData','clubData','cd_rm_data','ricardoMendezData','club_ricardo_mendez_data'];
+    for(var i=0;i<keys.length;i++){
+      try{
+        var raw = localStorage.getItem(keys[i]);
+        if(raw) return JSON.parse(raw);
+      }catch(e){}
+    }
+    return window.RM_DATA || window.clubData || {};
+  }
+
+  function saveDataSafe(d){
+    try{ if(typeof saveData === 'function') saveData(d); }catch(e){}
+    ['cdrm_final_data_v5_funcional','rmClubData','clubData','cd_rm_data','ricardoMendezData','club_ricardo_mendez_data'].forEach(function(k){
+      try{ localStorage.setItem(k, JSON.stringify(d)); }catch(e){}
+    });
+    try{ window.RM_DATA = d; window.clubData = d; }catch(e){}
+  }
+
+  function getImage(o){
+    return (o && (o.image || o.image_url || o.imageUrl || o.url || o.img || o.photo || o.foto || o.src || o.file_url || o.publicUrl || o.public_url)) || '';
+  }
+
+  function ensureNews(){
+    var grid = document.getElementById('newsGrid');
+    var section = grid ? grid.closest('section,.section') : null;
+    if(!section){
+      section = document.createElement('section');
+      section.id = 'newsSection';
+      section.className = 'section news-section';
+      section.innerHTML = '<div class="section-head"><h2>Noticias</h2><p>Información oficial del club</p></div><div id="newsGrid" class="news-grid rm-news-grid-compact"></div>';
+      var gal = document.getElementById('galleryGrid');
+      if(gal && gal.closest('section,.section')) main().insertBefore(section, gal.closest('section,.section'));
+      else main().appendChild(section);
+    }
+    section.classList.remove('rm-hide-non-final-sponsors','hide-duplicate-sponsors','rm-hide-latest-results-old');
+    section.style.display = 'block';
+    section.style.visibility = 'visible';
+    section.style.opacity = '1';
+    section.hidden = false;
+
+    grid = document.getElementById('newsGrid') || section.querySelector('.news-grid');
+    if(!grid){
+      grid = document.createElement('div');
+      grid.id = 'newsGrid';
+      grid.className = 'news-grid rm-news-grid-compact';
+      section.appendChild(grid);
+    }
+    grid.classList.add('rm-news-grid-compact');
+    grid.style.display = 'grid';
+    grid.style.visibility = 'visible';
+    grid.style.opacity = '1';
+    return grid;
+  }
+
+  function renderNews(){
+    var d = getDataSafe();
+    var news = Array.isArray(d.news) ? d.news : [];
+    var grid = ensureNews();
+    if(!news.length){
+      grid.innerHTML = '<div class="empty-state rm-news-empty">Aún no hay noticias cargadas.</div>';
+      return;
+    }
+    grid.innerHTML = news.map(function(n){
+      var title = n.title || n.titulo || n.name || 'Noticia';
+      var text = n.text || n.descripcion || n.description || n.detalle || '';
+      var img = getImage(n);
+      return '<article class="news-card rm-news-card-compact">' +
+        (img ? '<img class="rm-news-img-fit" src="'+esc(img)+'" alt="'+esc(title)+'" loading="lazy">' : '<div class="rm-news-no-img">RM</div>') +
+        '<h3 class="rm-news-title-compact">'+esc(title)+'</h3>' +
+        '<p class="rm-news-text-compact">'+esc(text)+'</p>' +
+      '</article>';
+    }).join('');
+  }
+
+  function removeLatestResultsOld(){
+    document.querySelectorAll('#rmLatestResultsPanel,.rm-latest-results-panel').forEach(function(el){ el.remove(); });
+    document.querySelectorAll('section,.section,article,.card,.panel').forEach(function(el){
+      if(el.id === 'rmCompactResultsPanel' || el.closest('#rmCompactResultsPanel')) return;
+      var t = String(el.textContent || '').toLowerCase();
+      if(t.includes('últimos resultados') || t.includes('ultimos resultados')){
+        el.classList.add('rm-hide-latest-results-old');
+        el.style.display = 'none';
+        el.style.visibility = 'hidden';
+        el.style.height = '0';
+        el.style.overflow = 'hidden';
+      }
+    });
+  }
+
+  function resultData(){
+    var d = getDataSafe();
+    if(Array.isArray(d.compactResults)) return d.compactResults;
+    if(Array.isArray(d.resultadosCompactos)) return d.resultadosCompactos;
+    if(Array.isArray(d.results)) return d.results;
+    if(Array.isArray(d.resultados)) return d.resultados;
+    return [];
+  }
+
+  function ensureCompactPanel(){
+    var panel = document.getElementById('rmCompactResultsPanel');
+    if(!panel){
+      panel = document.createElement('section');
+      panel.id = 'rmCompactResultsPanel';
+      panel.className = 'section rm-compact-results-panel';
+      panel.innerHTML = '<div class="section-head"><h2>Resultados compactos</h2><p>Marcadores editables desde Admin</p></div><div id="rmCompactResultsList" class="rm-compact-results-list"></div>';
+    }
+    var enhanced = document.getElementById('rmEnhancedTopSection');
+    var history = document.getElementById('historyPrincipalSection');
+    if(enhanced && enhanced.parentElement) enhanced.insertAdjacentElement('afterend', panel);
+    else if(history && history.parentElement) history.parentElement.insertBefore(panel, history);
+    else main().insertBefore(panel, main().firstChild);
+    panel.style.display = 'block';
+    panel.style.visibility = 'visible';
+    panel.hidden = false;
+    return panel;
+  }
+
+  function renderCompactResults(){
+    removeLatestResultsOld();
+    var arr = resultData();
+    var panel = ensureCompactPanel();
+    var list = document.getElementById('rmCompactResultsList');
+    if(!list){
+      list = document.createElement('div');
+      list.id = 'rmCompactResultsList';
+      list.className = 'rm-compact-results-list';
+      panel.appendChild(list);
+    }
+    if(!arr.length){
+      list.innerHTML = '<div class="rm-results-empty">Resultados compactos pendientes de cargar desde Admin.</div>';
+      return;
+    }
+    list.innerHTML = arr.slice(0,10).map(function(r){
+      var serie = r.serie || r.series || r.category || '';
+      var rival = r.rival || r.opponent || r.equipo || r.visita || '';
+      var marcador = r.marcador || r.score || r.resultado || r.texto || '';
+      var fecha = r.fecha || r.date || '';
+      return '<div class="rm-result-compact-card"><strong>'+esc(marcador || 'Resultado')+'</strong><span>'+esc([serie,rival,fecha].filter(Boolean).join(' · '))+'</span></div>';
+    }).join('');
+  }
+
+  function galleryFit(){
+    document.querySelectorAll('#galleryGrid,.gallery-grid,.galeria-grid,.photos-grid,.photo-grid').forEach(function(grid){
+      grid.classList.add('rm-gallery-grid-fit');
+      grid.style.display = 'grid';
+      grid.style.visibility = 'visible';
+    });
+    document.querySelectorAll('#galleryGrid .media-card,#galleryGrid .gallery-card,#galleryGrid .photo-card,#galleryGrid article,.gallery-grid .media-card,.gallery-grid .gallery-card,.gallery-grid .photo-card,.galeria-grid .media-card,.photos-grid .photo-card').forEach(function(card){
+      card.classList.add('rm-gallery-card-fit');
+      var img = card.querySelector('img');
+      var video = card.querySelector('video');
+      if(img){ img.classList.add('rm-gallery-img-fit'); img.loading = 'lazy'; }
+      if(video){ video.classList.add('rm-gallery-img-fit'); }
+    });
+  }
+
+  function sponsorsStrict(){
+    var d = getDataSafe();
+    var arr = [];
+    if(Array.isArray(d.sponsors)) arr = arr.concat(d.sponsors);
+    if(Array.isArray(d.auspiciadores)) arr = arr.concat(d.auspiciadores);
+    var seen = new Set();
+    return arr.map(function(s){
+      return {
+        name: s.name || s.nombre || s.title || s.titulo || 'Auspiciador',
+        url: s.url || s.logo || s.image || s.img || s.foto || s.src || s.file_url || s.publicUrl || s.public_url || ''
+      };
+    }).filter(function(s){
+      var u = String(s.url || '').toLowerCase();
+      if(!u || u.includes('logo_ricardo_mendez') || u.includes('/news/') || u.includes('/noticias/') || u.includes('noticia')) return false;
+      if(seen.has(s.url)) return false;
+      seen.add(s.url);
+      return true;
+    });
+  }
+
+  function hideSponsorNonFinal(){
+    document.querySelectorAll('#sponsorTicker,#sponsorsGrid,.sponsors-marquee,.sponsors-track,.sponsors-carousel,.sponsors-slider,.sponsor-card,.sponsor-item,[class*="sponsor"][class*="track"],[class*="sponsor"][class*="carousel"],[class*="auspiciador"][class*="track"],[class*="auspiciador"][class*="carousel"]').forEach(function(el){
+      if(el.closest('#sponsorsBottomSection') || el.closest('#newsGrid') || el.closest('.news-grid')) return;
+      el.classList.add('rm-hide-non-final-sponsors');
+      el.style.display = 'none';
+      el.style.visibility = 'hidden';
+      el.style.height = '0';
+      el.style.overflow = 'hidden';
+    });
+  }
+
+  function ensureSponsorLightbox(){
+    var modal = document.getElementById('rmSponsorLightbox');
+    if(!modal){
+      modal = document.createElement('div');
+      modal.id = 'rmSponsorLightbox';
+      modal.className = 'rm-sponsor-lightbox';
+      modal.innerHTML = '<button type="button" class="rm-sponsor-lightbox-close">×</button><img alt="Auspiciador ampliado"><p>Haz clic fuera de la imagen para cerrar</p>';
+      document.body.appendChild(modal);
+      modal.addEventListener('click', function(e){
+        if(e.target === modal || e.target.classList.contains('rm-sponsor-lightbox-close')) modal.classList.remove('open');
+      });
+    }
+    return modal;
+  }
+
+  function renderSponsorsFinal(){
+    var sponsors = sponsorsStrict();
+    var section = document.getElementById('sponsorsBottomSection');
+    if(!section){
+      section = document.createElement('section');
+      section.id = 'sponsorsBottomSection';
+    }
+    section.className = 'section sponsors-bottom-section rm-sponsors-final-section rm-sponsors-sin-fondo-blanco';
+    section.hidden = false;
+    section.style.display = 'block';
+    section.style.visibility = 'visible';
+    section.innerHTML = '<div class="section-head rm-sponsors-final-head"><h2>★ Auspiciadores Oficiales ★</h2><p>Pincha un logo para ampliarlo</p></div><div id="sponsorsFinalGrid" class="sponsors-final-grid rm-sponsors-grid-final"></div>';
+    var grid = section.querySelector('#sponsorsFinalGrid');
+    if(!sponsors.length) grid.innerHTML = '<div class="sponsors-empty-final">Auspiciadores pendientes de cargar desde Admin.</div>';
+    else grid.innerHTML = sponsors.map(function(s){
+      return '<button type="button" class="sponsor-final-card rm-sponsor-no-white-card"><img src="'+esc(s.url)+'" alt="'+esc(s.name)+'" loading="lazy"></button>';
+    }).join('');
+    main().appendChild(section);
+    var modal = ensureSponsorLightbox();
+    var modalImg = modal.querySelector('img');
+    grid.querySelectorAll('img').forEach(function(img){
+      img.addEventListener('click', function(e){
+        e.preventDefault();
+        e.stopPropagation();
+        modalImg.src = img.src || '';
+        modal.classList.add('open');
+      });
+    });
+  }
+
+  function adminCompactEditor(){
+    if(!/admin/i.test(location.pathname) && !document.querySelector('.admin,.admin-panel,#adminPanel')) return;
+    if(document.getElementById('rmCompactResultsAdmin')) return;
+    var host = document.querySelector('main') || document.body;
+    var box = document.createElement('section');
+    box.id = 'rmCompactResultsAdmin';
+    box.className = 'admin-card rm-compact-results-admin';
+    box.innerHTML = '<h2>Resultados compactos</h2><p>Agrega o edita los marcadores que se verán en la página pública.</p><div id="rmCompactResultsAdminList"></div><button type="button" id="rmAddCompactResultBtn">+ Agregar resultado compacto</button><button type="button" id="rmSaveCompactResultsBtn">Guardar resultados compactos</button>';
+    host.appendChild(box);
+
+    function renderRows(){
+      var d = getDataSafe();
+      var arr = Array.isArray(d.compactResults) ? d.compactResults : (Array.isArray(d.results) ? d.results : []);
+      var list = document.getElementById('rmCompactResultsAdminList');
+      list.innerHTML = arr.map(function(r){
+        return '<div class="rm-admin-result-row"><input placeholder="Serie" value="'+esc(r.serie || r.series || '')+'"><input placeholder="Rival" value="'+esc(r.rival || r.opponent || '')+'"><input placeholder="Marcador" value="'+esc(r.marcador || r.score || r.resultado || '')+'"><input placeholder="Fecha" value="'+esc(r.fecha || r.date || '')+'"><button type="button" class="rmDeleteCompactResult">Eliminar</button></div>';
+      }).join('');
+      list.querySelectorAll('.rmDeleteCompactResult').forEach(function(btn){ btn.addEventListener('click', function(){ btn.closest('.rm-admin-result-row').remove(); }); });
+    }
+
+    document.getElementById('rmAddCompactResultBtn').addEventListener('click', function(){
+      var div = document.createElement('div');
+      div.className = 'rm-admin-result-row';
+      div.innerHTML = '<input placeholder="Serie"><input placeholder="Rival"><input placeholder="Marcador"><input placeholder="Fecha"><button type="button" class="rmDeleteCompactResult">Eliminar</button>';
+      document.getElementById('rmCompactResultsAdminList').appendChild(div);
+      div.querySelector('.rmDeleteCompactResult').addEventListener('click', function(){ div.remove(); });
+    });
+
+    document.getElementById('rmSaveCompactResultsBtn').addEventListener('click', async function(){
+      var arr = [];
+      document.querySelectorAll('#rmCompactResultsAdminList .rm-admin-result-row').forEach(function(row){
+        var i = row.querySelectorAll('input');
+        arr.push({serie:i[0].value.trim(),rival:i[1].value.trim(),marcador:i[2].value.trim(),fecha:i[3].value.trim()});
+      });
+      var d = getDataSafe();
+      d.compactResults = arr;
+      d.results = arr;
+      saveDataSafe(d);
+      try{ if(typeof pushCloud === 'function') await pushCloud(); }catch(e){}
+      alert('Resultados compactos guardados.');
+    });
+
+    renderRows();
+  }
+
+  function run(){
+    renderNews();
+    removeLatestResultsOld();
+    renderCompactResults();
+    galleryFit();
+    hideSponsorNonFinal();
+    renderSponsorsFinal();
+    adminCompactEditor();
+    setTimeout(function(){
+      renderNews();
+      removeLatestResultsOld();
+      renderCompactResults();
+      galleryFit();
+      hideSponsorNonFinal();
+      renderSponsorsFinal();
+    }, 900);
+  }
+
+  if(typeof renderPublic === 'function'){
+    var old = renderPublic;
+    renderPublic = function(){
+      var r = old.apply(this, arguments);
+      setTimeout(run, 100);
+      setTimeout(run, 1200);
+      return r;
+    };
+  }
+
+  document.addEventListener('DOMContentLoaded', function(){
+    [120,900,2200,5200].forEach(function(t){ setTimeout(run,t); });
+  });
+  document.addEventListener('rm:supabase-mobile-loaded', function(){ setTimeout(run,150); setTimeout(run,1000); });
+  window.addEventListener('pageshow', function(){ setTimeout(run,250); });
+  window.rmRevisionFinalNRG = run;
+})();
